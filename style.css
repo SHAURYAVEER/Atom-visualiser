@@ -1,0 +1,17 @@
+@media (max-width: 768px) {
+    #controls {
+        width: 120px;
+        font-size: 8px;
+        padding: 5px;
+    }
+    #atom-info {
+        padding: 5px;
+        right: 5px;
+        top: 5px;
+    }
+    .count-val { font-size: 14px; }
+    #webcam {
+        width: 80px;
+        height: 60px;
+    }
+}

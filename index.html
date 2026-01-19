@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Stark HUD - 2D Technical View</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #000; font-family: 'Segoe UI', Tahoma, sans-serif; }
+        #webcam { position: absolute; bottom: 15px; right: 15px; width: 140px; height: 105px; border: 1px solid #00d2ff; transform: scaleX(-1); border-radius: 8px; opacity: 0.3; z-index: 10; }
+        
+        #controls { 
+            position: absolute; top: 15px; left: 15px; background: rgba(0,0,0,0.9); 
+            padding: 15px; border: 1px solid #00d2ff; color: white; border-radius: 8px;
+            display: flex; flex-direction: column; gap: 8px; font-size: 10px; z-index: 100;
+            width: 210px; backdrop-filter: blur(10px); max-height: 90vh; overflow-y: auto;
+        }
+        
+        #atom-info {
+            position: absolute; top: 15px; right: 15px; background: rgba(0,210,255,0.1);
+            border: 1px solid #00d2ff; padding: 15px; color: #00d2ff; border-radius: 8px;
+            text-align: right; pointer-events: none; backdrop-filter: blur(5px);
+        }
+        .count-val { font-size: 22px; font-weight: bold; color: #fff; display: block; }
+        .count-label { font-size: 9px; text-transform: uppercase; letter-spacing: 2px; opacity: 0.7; }
+
+        .group { display: flex; flex-direction: column; gap: 4px; border-bottom: 1px solid #222; padding-bottom: 8px; }
+        label { text-transform: uppercase; color: #00d2ff; letter-spacing: 1px; font-weight: bold; }
+        select, input { background: #111; border: 1px solid #333; color: white; padding: 4px; border-radius: 3px; font-size: 10px; width: 100%; box-sizing: border-box; }
+        .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+        
+        #status { position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); color: #00d2ff; font-size: 12px; letter-spacing: 3px; font-weight: bold; text-transform: uppercase; text-shadow: 0 0 10px #00d2ff; }
+        #controls::-webkit-scrollbar { width: 4px; }
+        #controls::-webkit-scrollbar-thumb { background: #00d2ff; border-radius: 2px; }
+    </style>
+</head>
+<body>
+
+    <div id="controls">
+        <div class="group">
+            <label>Element Selection</label>
+            <select id="element-select"></select>
+        </div>
+        <div class="group">
+            <label>Nucleus Colors</label>
+            <div class="row">Proton: <input type="color" id="pCol" value="#ff2200"></div>
+            <div class="row">Neutron: <input type="color" id="nCol" value="#ffffff"></div>
+        </div>
+        <div class="group">
+            <label>Electrons</label>
+            <div class="row">Color: <input type="color" id="eCol" value="#00f2ff"></div>
+            <div class="row">Shape: <select id="eShape"><option value="0">Sharp Circle</option><option value="1">Digital Square</option></select></div>
+        </div>
+        <div class="group">
+            <label>Hologram Orbits</label>
+            <div class="row">Color: <input type="color" id="lCol" value="#006688"></div>
+            <div class="row">Opacity: <input type="range" id="lOpac" min="0" max="100" value="30"></div>
+            <div class="row">Lines: <input type="checkbox" id="lVis" checked></div>
+        </div>
+        <div class="group">
+            <label>Environment</label>
+            <div class="row">Background: <input type="color" id="bCol" value="#000000"></div>
+            <div class="row">Show Nodes: <input type="checkbox" id="pVis" checked></div>
+        </div>
+    </div>
+
+    <div id="atom-info">
+        <div style="margin-bottom: 10px; border-bottom: 1px solid rgba(0,210,255,0.3); padding-bottom: 5px;">
+            <span id="elem-name" style="font-size: 14px; font-weight: bold; color: #fff;">GOLD</span>
+        </div>
+        <span class="count-label">Protons</span>
+        <span class="count-val" id="p-count">79</span>
+        <span class="count-label">Neutrons</span>
+        <span class="count-val" id="n-count">118</span>
+        <span class="count-label">Electrons</span>
+        <span class="count-val" id="e-count">79</span>
+    </div>
+
+    <div id="status">NEURAL LINK STANDBY</div>
+    <video id="webcam" autoplay playsinline></video>
+
+    <script type="importmap"> { "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } } </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { FilesetResolver, HandLandmarker } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.0";
+
+        // --- FULL ELEMENT DATA ---
+        const symbols = ["H","He","Li","Be","B","C","N","O","F","Ne","Na","Mg","Al","Si","P","S","Cl","Ar","K","Ca","Sc","Ti","V","Cr","Mn","Fe","Co","Ni","Cu","Zn","Ga","Ge","As","Se","Br","Kr","Rb","Sr","Y","Zr","Nb","Mo","Tc","Ru","Rh","Pd","Ag","Cd","In","Sn","Sb","Te","I","Xe","Cs","Ba","La","Ce","Pr","Nd","Pm","Sm","Eu","Gd","Tb","Dy","Ho","Er","Tm","Yb","Lu","Hf","Ta","W","Re","Os","Ir","Pt","Au","Hg","Tl","Pb","Bi","Po","At","Rn","Fr","Ra","Ac","Th","Pa","U","Np","Pu","Am","Cm","Bk","Cf","Es","Fm","Md","No","Lr","Rf","Db","Sg","Bh","Hs","Mt","Ds","Rg","Cn","Nh","Fl","Mc","Lv","Ts","Og"];
+        const names = ["Hydrogen","Helium","Lithium","Beryllium","Boron","Carbon","Nitrogen","Oxygen","Fluorine","Neon","Sodium","Magnesium","Aluminum","Silicon","Phosphorus","Sulfur","Chlorine","Argon","Potassium","Calcium","Scandium","Titanium","Vanadium","Chromium","Manganese","Iron","Cobalt","Nickel","Copper","Zinc","Gallium","Germanium","Arsenic","Selenium","Bromine","Krypton","Rubidium","Strontium","Yttrium","Zirconium","Niobium","Molybdenum","Technetium","Ruthenium","Rhodium","Palladium","Silver","Cadmium","Indium","Tin","Antimony","Tellurium","Iodine","Xenon","Cesium","Barium","Lanthanum","Cerium","Praseodymium","Neodymium","Promethium","Samarium","Europium","Gadolinium","Terbium","Dysprosium","Holmium","Erbium","Thulium","Ytterbium","Lutetium","Hafnium","Tantalum","Tungsten","Rhenium","Osmium","Iridium","Platinum","Gold","Mercury","Thallium","Lead","Bismuth","Po","At","Rn","Fr","Ra","Ac","Th","Pa","U","Np","Pu","Am","Cm","Bk","Cf","Es","Fm","Md","No","Lr","Rf","Db","Sg","Bh","Hs","Mt","Ds","Rg","Cn","Nh","Fl","Mc","Lv","Ts","Og"];
+        const dropdown = document.getElementById('element-select');
+        symbols.forEach((s, i) => {
+            const opt = document.createElement('option');
+            opt.value = i + 1;
+            opt.innerText = `${i+1}. ${s}`;
+            dropdown.appendChild(opt);
+        });
+        dropdown.value = 79;
+
+        const getNeutrons = z => (z === 1) ? 0 : Math.round(z * 1.25 + (z > 20 ? (z-20)*0.25 : 0));
+        const getShells = z => {
+            let s = [], r = z;
+            [2, 8, 18, 32, 32, 18, 8].forEach(c => { if(r>0){ let f=Math.min(r,c); s.push(f); r-=f; }});
+            return s;
+        };
+
+        // --- SCENE ---
+        const MAX = 600;
+        let handLandmarker, lastVideoTime = -1;
+        let rotX = 0, rotY = 0, compression = 0;
+        let prevHandPos = null;
+
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.z = 25;
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(window.devicePixelRatio);
+        document.body.appendChild(renderer.domElement);
+
+        const nodeGeo = new THREE.BufferGeometry();
+        const nodePos = new Float32Array(MAX * 3);
+        const nodeCol = new Float32Array(MAX * 3);
+        nodeGeo.setAttribute('position', new THREE.BufferAttribute(nodePos, 3));
+        nodeGeo.setAttribute('color', new THREE.BufferAttribute(nodeCol, 3));
+
+        const nodeMat = new THREE.ShaderMaterial({
+            uniforms: { uShape: { value: 0 } },
+            vertexShader: `attribute vec3 color; varying vec3 vColor; void main(){ vColor=color; vec4 mv=modelViewMatrix*vec4(position,1.0); gl_PointSize=8.5*(160.0/-mv.z); gl_Position=projectionMatrix*mv; }`,
+            fragmentShader: `varying vec3 vColor; uniform float uShape; void main(){ if(uShape<0.5 && distance(gl_PointCoord,vec2(0.5))>0.5) discard; gl_FragColor=vec4(vColor,1.0); }`
+        });
+        const points = new THREE.Points(nodeGeo, nodeMat);
+        scene.add(points);
+
+        const orbitGeo = new THREE.BufferGeometry();
+        const orbitMat = new THREE.LineBasicMaterial({ transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending });
+        const orbitLines = new THREE.LineSegments(orbitGeo, orbitMat);
+        scene.add(orbitLines);
+
+        const shellTilts = Array.from({length: 10}, () => ({ x: Math.random()*2, y: Math.random()*2, z: Math.random()*2 }));
+
+        // --- AI ---
+        async function init() {
+            const vision = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.0/wasm");
+            handLandmarker = await HandLandmarker.createFromOptions(vision, {
+                baseOptions: { modelAssetPath: `https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task`, delegate: "GPU" },
+                runningMode: "VIDEO", numHands: 2
+            });
+            const s = await navigator.mediaDevices.getUserMedia({ video: { width: 320, height: 240 } });
+            document.getElementById('webcam').srcObject = s;
+            animate();
+        }
+
+        function handleGestures(res) {
+            const st = document.getElementById('status');
+            if (res.landmarks && res.landmarks.length > 0) {
+                const h1 = res.landmarks[0];
+                const p = Math.sqrt(Math.pow(h1[4].x-h1[8].x,2)+Math.pow(h1[4].y-h1[8].y,2));
+                let t = 0;
+                if(res.landmarks.length===2){ t=-0.7; st.innerText="EXPANDING"; }
+                else if(p<0.04){ t=1.0; st.innerText="TECHNICAL HUD VIEW"; }
+                else { st.innerText="NEURAL LINK ACTIVE"; }
+                compression += (t - compression) * 0.15;
+                if(prevHandPos && compression < 0.5){
+                    rotY += (h1[0].x - prevHandPos.x) * 1.5;
+                    rotX += (h1[0].y - prevHandPos.y) * 1.5;
+                }
+                prevHandPos = { x: h1[0].x, y: h1[0].y };
+            } else { compression *= 0.8; prevHandPos = null; st.innerText = "SEARCHING..."; }
+        }
+
+        function animate() {
+            const time = performance.now() * 0.001;
+            const vid = document.getElementById("webcam");
+            if(vid.readyState >= 2 && vid.currentTime !== lastVideoTime) {
+                lastVideoTime = vid.currentTime;
+                const det = handLandmarker.detectForVideo(vid, performance.now());
+                handleGestures(det);
+            }
+
+            const z = parseInt(dropdown.value);
+            const n = getNeutrons(z), shells = getShells(z);
+            document.getElementById('elem-name').innerText = names[z-1].toUpperCase();
+            document.getElementById('p-count').innerText = z;
+            document.getElementById('n-count').innerText = n;
+            document.getElementById('e-count').innerText = z;
+
+            const pC = new THREE.Color(document.getElementById('pCol').value);
+            const nC = new THREE.Color(document.getElementById('nCol').value);
+            const eC = new THREE.Color(document.getElementById('eCol').value);
+            orbitMat.color.set(document.getElementById('lCol').value);
+            orbitMat.opacity = document.getElementById('lOpac').value / 100;
+            renderer.setClearColor(document.getElementById('bCol').value);
+            nodeMat.uniforms.uShape.value = parseFloat(document.getElementById('eShape').value);
+            points.visible = document.getElementById('pVis').checked;
+            orbitLines.visible = document.getElementById('lVis').checked;
+
+            const curPos = nodeGeo.attributes.position.array;
+            const curCol = nodeGeo.attributes.color.array;
+            const orbVerts = [];
+            let pL=z, nL=n, eL=z;
+
+            // When compressing, force rotations to 0 for a flat HUD view
+            const viewFlip = Math.max(0, compression); 
+
+            for (let i = 0; i < MAX; i++) {
+                const tP = new THREE.Vector3();
+                let active = false;
+
+                if(pL>0 || nL>0){
+                    tP.set((Math.random()-0.5)*1.8, (Math.random()-0.5)*1.8, (Math.random()-0.5)*1.8);
+                    const c = pL>0 ? pC : nC;
+                    curCol[i*3]=c.r; curCol[i*3+1]=c.g; curCol[i*3+2]=c.b;
+                    if(pL>0) pL--; else nL--;
+                    active=true;
+                } else if(eL>0){
+                    let sI=0, sum=0;
+                    for(let s=0; s<shells.length; s++){ sum+=shells[s]; if((z-eL)<sum){ sI=s; break; }}
+                    const r = (sI + 2) * 3.5;
+                    // Slow down rotation in 2D view
+                    const speed = (2.0 / (sI + 1)) * (1.0 - viewFlip * 0.7);
+                    const ang = time * speed + (i * 1.5);
+                    
+                    tP.set(Math.cos(ang)*r, Math.sin(ang)*r, 0);
+                    // Tumble in 3D, Flatten in 2D
+                    const eul = new THREE.Euler(
+                        shellTilts[sI].x * (1.0 - viewFlip), 
+                        shellTilts[sI].y * (1.0 - viewFlip), 
+                        shellTilts[sI].z * (1.0 - viewFlip)
+                    );
+                    tP.applyEuler(eul);
+
+                    curCol[i*3]=eC.r; curCol[i*3+1]=eC.g; curCol[i*3+2]=eC.b; eL--; active=true;
+                } else { tP.set(0, 5000, 0); }
+
+                if(active){
+                    if(compression < 0) tP.multiplyScalar(1 + Math.abs(compression)*1.8);
+                    // Kill depth in 2D View
+                    tP.z *= (1.0 - viewFlip); 
+                }
+                curPos[i*3]=tP.x; curPos[i*3+1]=tP.y; curPos[i*3+2]=tP.z;
+            }
+
+            if(orbitLines.visible) {
+                shells.forEach((c, sI) => {
+                    const r = (sI + 2) * 3.5, segs = 128;
+                    const eul = new THREE.Euler(shellTilts[sI].x*(1.0-viewFlip), shellTilts[sI].y*(1.0-viewFlip), shellTilts[sI].z*(1.0-viewFlip));
+                    for(let j=0; j<segs; j++){
+                        const a1=(j/segs)*Math.PI*2, a2=((j+1)/segs)*Math.PI*2;
+                        [a1, a2].forEach(a => {
+                            const p = new THREE.Vector3(Math.cos(a)*r, Math.sin(a)*r, 0).applyEuler(eul);
+                            if(compression < 0) p.multiplyScalar(1 + Math.abs(compression)*1.8);
+                            p.z *= (1.0 - viewFlip);
+                            orbVerts.push(p.x, p.y, p.z);
+                        });
+                    }
+                });
+            }
+
+            nodeGeo.attributes.position.needsUpdate = true;
+            nodeGeo.attributes.color.needsUpdate = true;
+            orbitGeo.setAttribute('position', new THREE.Float32BufferAttribute(orbVerts, 3));
+
+            // Snap rotations to center in 2D mode
+            const rotSnap = (1.0 - viewFlip);
+            scene.rotation.y = (scene.rotation.y + rotY) * rotSnap;
+            scene.rotation.x = (scene.rotation.x + rotX) * rotSnap;
+            rotX *= 0.9; rotY *= 0.9;
+
+            renderer.render(scene, camera);
+            requestAnimationFrame(animate);
+        }
+        init();
+    </script>
+</body>
+</html>
